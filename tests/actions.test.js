@@ -80,7 +80,7 @@ describe("edit", () => {
   test("rejects empty, too long and non-string text", async () => {
     const [a, b] = await trio();
     const message = await send(a, b, { text: "original" });
-    for (const text of ["   ", "x".repeat(2001), { $ne: null }, undefined]) {
+    for (const text of ["   ", "x".repeat(10001), { $ne: null }, undefined]) {
       const res = await ctx.api("PUT", `/api/messages/${message._id}`, { token: a.token, body: { text } });
       assert.equal(res.status, 400);
     }

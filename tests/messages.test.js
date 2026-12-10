@@ -53,7 +53,7 @@ describe("send message", () => {
     const cases = [
       [{}, 400],
       [{ text: "   " }, 400],
-      [{ text: "x".repeat(2001) }, 400],
+      [{ text: "x".repeat(10001) }, 400],
       [{ text: { $ne: null } }, 400],
       [{ image: "data:text/html;base64,PGI+" }, 400],
       [{ image: "https://evil.example.com/a.png" }, 400],
@@ -204,5 +204,15 @@ describe("users for sidebar", () => {
   test("needs a token", async () => {
     const res = await ctx.api("GET", "/api/messages/users");
     assert.equal(res.status, 401);
+  });
+});
+
+describe("long messages", () => {
+  test("a message of 10000 characters is saved, one more is refused", async () => {
+    const [a, b] = [await ctx.createUser(), await ctx.createUser()];
+    const ok = await send(a, b, { text: "y".repeat(10000) });
+    assert.equal(ok.status, 201);
+    assert.equal(ok.body.newMessage.text.length, 10000);
+    assert.equal((await send(a, b, { text: "y".repeat(10001) })).status, 400);
   });
 });

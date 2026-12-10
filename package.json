@@ -8,7 +8,9 @@
     "start": "node server.js",
     "test": "node --test --test-concurrency=1 \"tests/*.test.js\"",
     "demo": "node scripts/demo.js",
-    "check:storage": "node scripts/check-storage.js"
+    "check:storage": "node scripts/check-storage.js",
+    "usage": "node scripts/usage.js",
+    "cleanup:storage": "node scripts/cleanup-storage.js"
   },
   "keywords": [],
   "author": "",

@@ -1,6 +1,6 @@
 import express from 'express';
 import { protectRoute } from '../middleware/auth.js';
-import { getCallUsage, getIceServers, hasTurnServer } from '../lib/calls.js';
+import { getCallUsage, getIceServers, hasTurnServer, maxCallMinutes } from '../lib/calls.js';
 
 const callRouter = express.Router();
 
@@ -8,8 +8,10 @@ const callRouter = express.Router();
 // `relay` says whether a TURN server is among them, without one many phone networks cannot connect
 callRouter.get("/ice", protectRoute, async (req, res) => {
     const iceServers = await getIceServers();
+    const { exceeded } = await getCallUsage();
     res.set("Cache-Control", "no-store");
-    res.json({ success: true, iceServers, relay: hasTurnServer(iceServers) });
+    // maxMinutes: a call ends by itself after this long. monthlyLimitReached: no relay is handed out until next month
+    res.json({ success: true, iceServers, relay: hasTurnServer(iceServers), maxMinutes: maxCallMinutes(), monthlyLimitReached: exceeded });
 });
 
 // how many hours of calls this month, against the limit that keeps the relay free of charge
