@@ -20,3 +20,12 @@ export const messageLimiter = rateLimit({
   keyGenerator: (req) => String(req.user._id),
   message: limitMessage("You are sending messages too fast"),
 });
+
+// The public page that says who invited you: one visitor opens it a few times at most
+export const inviteLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: Number(process.env.INVITE_RATE_LIMIT) || 30,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: limitMessage("Too many requests, try again in a minute"),
+});

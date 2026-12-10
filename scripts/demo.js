@@ -29,6 +29,7 @@ const { default: cloudinary } = await import("../lib/cloudinary.js");
 const { default: User } = await import("../models/User.js");
 const { default: Message } = await import("../models/Message.js");
 const { default: Group } = await import("../models/Group.js");
+const { backfillContacts } = await import("../lib/migrate.js");
 
 // demo data is thrown away, so pictures stay in the database instead of going to Cloudinary
 cloudinary.uploader.upload = async (dataUri) => ({ secure_url: dataUri });
@@ -65,6 +66,9 @@ await Message.insertMany(
   ],
   { timestamps: false }
 );
+
+// people who talked are contacts of each other, Rohan has not been invited yet
+await backfillContacts();
 
 // a group with a short conversation, so group chats can be tried right away
 const groupStart = minutesAgo(60 * 48);

@@ -1,6 +1,7 @@
 import { deleteImage, uploadImage } from "../lib/cloudinary.js";
 import { HttpError } from "../lib/httpError.js";
 import { cleanText, collectAttachments, deleteAttachments, fetchPage, REPLY_FIELDS, searchPage, toPreview } from "../lib/messageHelpers.js";
+import { notifyNewMessage } from "../lib/push.js";
 import { emitToUser } from "../lib/socket.js";
 import { requireImageDataUri, requireObjectId, requireString } from "../lib/validate.js";
 import Group, { MAX_GROUP_MEMBERS } from "../models/Group.js";
@@ -56,13 +57,16 @@ const visibleMessages = (group, userId) => ({
 });
 
 // Ids from the request that are real users and not yet in the group
-const pickNewMembers = async (rawIds, group) => {
+// and contacts of the person adding them
+const pickNewMembers = async (rawIds, group, actor) => {
     if (!Array.isArray(rawIds)) throw new HttpError(400, "Choose at least one person");
     const wanted = [...new Set(rawIds.map((id) => requireObjectId(id, "user id")))].filter((id) => !findMember(group, id));
     if (wanted.length === 0) return [];
     if (group.members.length + wanted.length > MAX_GROUP_MEMBERS) {
         throw new HttpError(400, `A group can have at most ${MAX_GROUP_MEMBERS} members`);
     }
+    const contactIds = new Set(actor.contacts.map(String));
+    if (!wanted.every((id) => contactIds.has(id))) throw new HttpError(403, "You can only add people you are connected with");
     const users = await User.find({ _id: { $in: wanted } }).select("fullName");
     if (users.length !== wanted.length) throw new HttpError(404, "One of these people was not found");
     return users;
@@ -81,7 +85,7 @@ export const createGroup = async (req, res) => {
         members: [{ user: me._id, role: "admin" }],
     });
 
-    const others = await pickNewMembers(memberIds, group);
+    const others = await pickNewMembers(memberIds, group, me);
     if (others.length === 0) throw new HttpError(400, "Choose at least one person");
     others.forEach((user) => group.members.push({ user: user._id }));
 
@@ -221,6 +225,13 @@ export const sendGroupMessage = async (req, res) => {
     const newMessage = replyToId ? await created.populate("replyTo", REPLY_FIELDS) : created;
 
     emitToGroup(group, "newMessage", newMessage, senderId);
+    notifyNewMessage({
+        sender: req.user,
+        message: newMessage,
+        recipientIds: group.members.map((member) => member.user).filter((id) => !id.equals(senderId)),
+        groupName: group.name,
+        chatId: group._id,
+    }).catch((error) => console.error("push:", error.message));
     await markRead(group, senderId);
 
     res.status(201).json({ success: true, newMessage });
@@ -256,7 +267,7 @@ export const addGroupMembers = async (req, res) => {
     const group = await requireMembership(req.params.id, me._id);
     requireAdmin(group, me._id);
 
-    const users = await pickNewMembers(req.body?.userIds, group);
+    const users = await pickNewMembers(req.body?.userIds, group, me);
     if (users.length > 0) {
         users.forEach((user) => group.members.push({ user: user._id }));
         await group.save();

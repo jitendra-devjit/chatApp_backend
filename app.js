@@ -9,6 +9,8 @@ import messageRouter from "./routes/messageRoutes.js";
 import groupRouter from "./routes/groupRoutes.js";
 import uploadRouter, { localUploads } from "./routes/uploadRoutes.js";
 import callRouter from "./routes/callRoutes.js";
+import contactRouter from "./routes/contactRoutes.js";
+import pushRouter from "./routes/pushRoutes.js";
 import { isLocalStorage } from "./lib/storage.js";
 
 // behind one proxy on Render/Railway/Vercel, needed so rate limits see the real IP
@@ -26,6 +28,8 @@ app.use("/api/messages", messageRouter);
 app.use("/api/groups", groupRouter);
 app.use("/api/uploads", uploadRouter);
 app.use("/api/calls", callRouter);
+app.use("/api/contacts", contactRouter);
+app.use("/api/push", pushRouter);
 if (isLocalStorage()) app.use("/uploads", localUploads);
 
 app.use(notFound);

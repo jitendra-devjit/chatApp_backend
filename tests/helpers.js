@@ -63,8 +63,13 @@ export const startTestServer = async () => {
     return { status: res.status, body: json, text, headers: res.headers };
   };
 
+  // Everybody a test creates is a contact of the people created before, so tests can talk to each
+  // other freely. { isolated: true } makes a user nobody is connected with
+  const { connect } = await import("../lib/contacts.js");
+  const everybody = [];
+  let linking = Promise.resolve();
   let counter = 0;
-  const createUser = async (overrides = {}) => {
+  const createUser = async ({ isolated = false, ...overrides } = {}) => {
     counter += 1;
     const credentials = {
       fullName: `User ${counter}`,
@@ -75,7 +80,14 @@ export const startTestServer = async () => {
     };
     const res = await api("POST", "/api/auth/signup", { body: credentials });
     if (res.status !== 201) throw new Error(`signup failed: ${res.text}`);
-    return { ...credentials, id: res.body.userData._id, token: res.body.token };
+    const user = { ...credentials, id: res.body.userData._id, token: res.body.token };
+    // one at a time: users made in parallel must still end up connected with each other
+    linking = linking.then(async () => {
+      if (!isolated) await Promise.all(everybody.map((other) => connect(user.id, other.id)));
+      everybody.push(user);
+    });
+    await linking;
+    return user;
   };
 
   const sockets = [];
@@ -95,7 +107,7 @@ export const startTestServer = async () => {
     await mongo.stop();
   };
 
-  return { url, api, createUser, connectSocket, uploads, destroyed, stop, User, Message };
+  return { url, api, createUser, connect, connectSocket, uploads, destroyed, stop, User, Message };
 };
 
 // waits for one socket event, fails if it does not arrive in time

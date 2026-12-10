@@ -1,10 +1,13 @@
 import "dotenv/config";
 import { assertEnv } from "./lib/config.js";
 import { connectDB } from "./lib/db.js";
+import { backfillContacts } from "./lib/migrate.js";
 
 try {
   assertEnv();
   await connectDB();
+  const migrated = await backfillContacts();
+  if (migrated > 0) console.log(`Contacts: ${migrated} existing conversations kept`);
 } catch (err) {
   console.error("Startup failed:", err.message);
   process.exit(1);

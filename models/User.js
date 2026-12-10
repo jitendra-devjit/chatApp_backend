@@ -33,6 +33,10 @@ const userSchema = new mongoose.Schema({
     pinnedChats: [{ type: mongoose.Schema.Types.ObjectId }],
     mutedChats: [{ type: mongoose.Schema.Types.ObjectId }],
     archivedChats: [{ type: mongoose.Schema.Types.ObjectId }],
+    // the people this user is connected with: somebody accepted an invite link of the other
+    contacts: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+    // the code inside this user's invite link
+    inviteCode: { type: String, unique: true, sparse: true },
     bio: {
         type:String,
         trim: true,
@@ -44,6 +48,8 @@ const userSchema = new mongoose.Schema({
     toJSON: {
         transform: (doc, ret) => {
             delete ret.password;
+            delete ret.contacts;
+            delete ret.inviteCode;
             delete ret.__v;
             return ret;
         },

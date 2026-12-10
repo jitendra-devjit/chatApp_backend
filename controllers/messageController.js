@@ -1,6 +1,8 @@
 import { deleteImage, uploadImage } from "../lib/cloudinary.js";
 import { HttpError } from "../lib/httpError.js";
+import { CONTACT_FIELDS, requireContact } from "../lib/contacts.js";
 import { cleanText, collectAttachments, deleteAttachments, fetchPage, REPLY_FIELDS, searchPage, toPreview } from "../lib/messageHelpers.js";
+import { notifyNewMessage } from "../lib/push.js";
 import { emitToUser } from "../lib/socket.js";
 import { temporaryLink } from "../lib/storage.js";
 import { requireEmoji, requireImageDataUri, requireObjectId } from "../lib/validate.js";
@@ -11,6 +13,8 @@ import { originOf } from "../routes/uploadRoutes.js";
 
 // a message can be edited for this long after it was sent
 export const EDIT_WINDOW_MS = 15 * 60 * 1000;
+const logPushError = (error) => console.error("push:", error.message);
+
 // a message can be sent on to this many chats in one go
 export const MAX_FORWARD_TARGETS = 5;
 
@@ -47,10 +51,11 @@ const broadcastUpdate = async (message) => {
     return updated;
 };
 
-// get all users except the logged in user
+// my contacts: the only people who show up in the list
 export const getUserForSidebar = async (req, res) => {
     const userId = req.user._id;
-    const filteredUsers = await User.find({_id: {$ne: userId}}).select("fullName profilePic bio createdAt lastSeen");
+    const filteredUsers = await User.find({_id: {$in: req.user.contacts}}).select(CONTACT_FIELDS);
+    const contactIds = new Set(req.user.contacts.map(String));
 
     // last message and number of unseen messages for every conversation, in one query
     const conversations = await Message.aggregate([
@@ -72,6 +77,7 @@ export const getUserForSidebar = async (req, res) => {
     const unseenMessages = {}
     const lastMessages = {}
     for (const { _id, lastMessage, unseen } of conversations) {
+        if (!contactIds.has(String(_id))) continue; // somebody who was removed
         if (unseen > 0) unseenMessages[_id] = unseen;
         lastMessages[_id] = toPreview(lastMessage);
     }
@@ -132,6 +138,7 @@ export const sendMessage = async(req, res) => {
     if (senderId.equals(receiverId)) throw new HttpError(400, "You cannot message yourself");
     const receiver = await User.exists({ _id: receiverId });
     if (!receiver) throw new HttpError(404, "User not found");
+    await requireContact(senderId, receiverId);
 
     // a reply can only quote a message of this same conversation
     let replyToId;
@@ -162,6 +169,7 @@ export const sendMessage = async(req, res) => {
 
     //Emit the new message to every open socket of the receiver
     emitToUser(receiverId, "newMessage", newMessage);
+    notifyNewMessage({ sender: req.user, message: newMessage, recipientIds: [receiverId], chatId: senderId }).catch(logPushError);
 
     res.status(201).json({success: true, newMessage})
 }
@@ -190,11 +198,10 @@ export const forwardMessage = async (req, res) => {
     if (total === 0) throw new HttpError(400, "Choose where to forward the message");
     if (total > MAX_FORWARD_TARGETS) throw new HttpError(400, `A message can be forwarded to at most ${MAX_FORWARD_TARGETS} chats at once`);
 
-    const [userCount, groups] = await Promise.all([
-        User.countDocuments({ _id: { $in: userIds } }),
-        Group.find({ _id: { $in: groupIds }, "members.user": senderId }).select("members.user"),
-    ]);
-    if (userCount !== userIds.length || groups.length !== groupIds.length) throw new HttpError(404, "One of these chats was not found");
+    // people only from my contacts
+    const contactIds = new Set(req.user.contacts.map(String));
+    const groups = await Group.find({ _id: { $in: groupIds }, "members.user": senderId }).select("name members.user");
+    if (!userIds.every((id) => contactIds.has(id)) || groups.length !== groupIds.length) throw new HttpError(404, "One of these chats was not found");
 
     const content = { senderId, text: source.text, attachments, forwarded: true };
     const messages = await Message.create([
@@ -205,12 +212,13 @@ export const forwardMessage = async (req, res) => {
     for (const message of messages) {
         if (message.receiverId) {
             emitToUser(message.receiverId, "newMessage", message);
+            notifyNewMessage({ sender: req.user, message, recipientIds: [message.receiverId], chatId: senderId }).catch(logPushError);
             continue;
         }
         const group = groups.find((item) => item._id.equals(message.groupId));
-        for (const member of group.members) {
-            if (!member.user.equals(senderId)) emitToUser(member.user, "newMessage", message);
-        }
+        const others = group.members.map((member) => member.user).filter((id) => !id.equals(senderId));
+        others.forEach((id) => emitToUser(id, "newMessage", message));
+        notifyNewMessage({ sender: req.user, message, recipientIds: others, groupName: group.name, chatId: group._id }).catch(logPushError);
     }
 
     res.status(201).json({ success: true, messages });

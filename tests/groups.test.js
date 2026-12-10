@@ -72,7 +72,8 @@ describe("create a group", () => {
       assert.equal(res.status, 400, JSON.stringify(body).slice(0, 60));
     }
     const ghost = await ctx.api("POST", "/api/groups", { token: a.token, body: { name: "Ghost", memberIds: ["64b7f0c2a1b2c3d4e5f60718"] } });
-    assert.equal(ghost.status, 404);
+    // somebody who does not exist looks the same as somebody who is not a contact
+    assert.equal(ghost.status, 403);
     assert.equal((await ctx.api("POST", "/api/groups", { body: { name: "Anon", memberIds: [b.id] } })).status, 401);
   });
 });
